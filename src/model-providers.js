@@ -88,12 +88,16 @@ export function resolveModels(provider, tier, customModel) {
     return model ? [model] : [];
   }
   if (provider === 'openrouter') {
-    const DEFAULT_FREE_MODELS = 'nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3-super-120b-a12b:free';
+    const DEFAULT_FREE_MODELS = 'nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3.5-super-vl:free,nvidia/nemotron-3.5-lightning:free';
     // Named free models that call tools, not `openrouter/free`: that router
     // picks the model and sometimes lands on one that cannot call a tool.
     // Measured 2026-10-15 on the contacts count: Nemotron 3 Ultra and 3 Super
     // answer it; Super answered while Ultra was overloaded (Nvidia 503).
     // Gemma 4 and Laguna were 429, Dots called the tools and wrote nothing.
+    // 2026-11-30: Nemotron 3 Super left OpenRouter (404), so a white label —
+    // free models only — got "le fournisseur IA est indisponible" whenever
+    // Ultra failed. Measured that day on update_targeting: Ultra, 3.5 Super VL
+    // and 3.5 Lightning call the tool (8, 3 and 2 s); Gemma 4 was 429 again.
     if (tier === 'free') return (process.env.AI_MODEL_FREE || DEFAULT_FREE_MODELS).split(',').map(s => s.trim()).filter(Boolean);
     return [tier === 'complex' ? process.env.AI_MODEL_COMPLEX || process.env.AI_MODEL : process.env.AI_MODEL].filter(Boolean);
   }
