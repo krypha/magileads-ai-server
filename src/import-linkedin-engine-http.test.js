@@ -98,12 +98,13 @@ test('a confirmed LinkedIn search uses the selected account to choose Sales Navi
     assert.match(await response.text(), /event: assistant\.card/);
     assert.deepEqual(calls.filter(path => path.includes('/extract-')), ['/targeting/linkedin/extract-sales-navigator-peoples-search']);
 
+    // Without `accessSearchAI` (v4's AI import switch, not a Sales Navigator
+    // right — account 3758, 2026-11-30) the search still goes out.
     calls.length = 0;
     permission = false;
     response = await submit();
-    assert.equal(response.status, 403);
-    assert.equal((await response.json()).errorKey, 'sales_navigator_forbidden');
-    assert.deepEqual(calls, ['/users/me', '/integrations/linkedin']);
+    assert.match(await response.text(), /event: assistant.card/);
+    assert.deepEqual(calls.filter(path => path.includes('/extract-')), ['/targeting/linkedin/extract-sales-navigator-peoples-search']);
 
     calls.length = 0;
     permission = 1;

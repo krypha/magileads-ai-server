@@ -34,7 +34,7 @@ import { IncludedWorkload } from './request-policy.js';
 import { usageLimitsEnabled } from './usage-policy.js';
 import { documentReceipt } from './documents.js';
 import { readPrmPageContext } from './prm.js';
-import { hasPermission, normalizeTargeting, ownConnectionsOnly, readImportTargeting, runSalesNavigator, usableLinkedInAccount } from './import-targeting.js';
+import { normalizeTargeting, ownConnectionsOnly, readImportTargeting, runSalesNavigator, usableLinkedInAccount } from './import-targeting.js';
 import { languageInstruction } from './language.js';
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -309,9 +309,9 @@ async function handleChat(req, res, cors) {
       (salesAccount && !ownConnectionsOnly(approval.criteria));
     if (salesSearch) {
       if (!salesAccount) return json(res, 400, { ok: false, errorKey: 'linkedin_import_account_unavailable' }, cors);
-      if (!hasPermission(profile, 'accessSearchAI')) {
-        return json(res, 403, { ok: false, errorKey: 'sales_navigator_forbidden' }, cors);
-      }
+      // No right is checked here (2026-11-30): `accessSearchAI` is the AI
+      // import's own switch in v4, not a Sales Navigator right, and it kept
+      // account 3758 out. The Magileads API decides on the extraction.
       if (approval.criteria.source === 'linkedin') {
         const criteria = normalizeTargeting({ ...approval.criteria, source: 'sales_navigator' });
         if (!criteria.ready_to_launch) return json(res, 400, { ok: false, errorKey: 'invalid_import_approval' }, cors);

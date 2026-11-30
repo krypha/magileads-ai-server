@@ -372,7 +372,6 @@ export async function runSalesNavigator(args, auth, profile, companyBatches = nu
     args[key] = resolved.industries.map(item => item.id);
   }
   if (!validConnectionDegrees(args.connection_degrees)) return { error: 'Niveaux de connexion invalides : utiliser 1, 2 ou 3.' };
-  if (!hasPermission(profile, 'accessSearchAI')) return { error: 'Recherche Sales Navigator non autorisée pour ce compte.' };
   const accountId = positiveId(args.linkedin_account_id);
   if (!accountId) return { error: 'linkedin_account_id manquant.' };
   const validAccount = await usableLinkedInAccount(auth, accountId, true);

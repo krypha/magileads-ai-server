@@ -10,7 +10,6 @@ import { CONTACT_COPY_FILTER_SCHEMA, copyContactsToList } from './contact-copy.j
 import { PRM_TOOLS, PRM_TOOL_NAMES, executePrmTool } from './prm.js';
 import {
   countDatabase,
-  hasPermission,
   updateImportTargeting,
   positiveId,
   resolveListTarget,
@@ -935,12 +934,6 @@ export async function executeTool(name, argsRaw, auth, context = {}) {
 
       case "ask_linkedin_account": {
         const salesOnly = args.sales_navigator_only === true;
-        if (salesOnly) {
-          const me = context.profile ? { ok: true, data: { user_profile: context.profile } } : await getMe(auth);
-          if (!me.ok || !hasPermission(me.data?.user_profile ?? me.data, 'accessSearchAI')) {
-            return cap({ accounts: [], note: 'Recherche Sales Navigator non autorisée pour ce compte.' });
-          }
-        }
         const r = await listLinkedinAccounts(auth);
         if (!r.ok || !r.data) return cap({ error: "comptes LinkedIn indisponibles" });
         // Usable = valid AND no pending checkpoint (a checkpoint account can't extract).
