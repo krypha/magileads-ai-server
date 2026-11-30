@@ -15,6 +15,7 @@
 // restart, and the $3 cap on the key still bounds the total either way.
 
 import { RedisClient } from './redis-client.js';
+import { settingOverride } from './ai-settings.js';
 
 const DEFAULT_USER_DAILY_USD = 0.15;
 const DAY_SECONDS = 86_400;
@@ -121,7 +122,14 @@ const DEFAULT_INCLUDED_ORIGINS = 'https://beta.magileads.io,https://application.
  * every Magileads user was then treated as a white label and sent to the free
  * model. So a scheme, a path, a trailing slash, quotes and case all go.
  */
-export function includedOrigins(value = process.env.AI_INCLUDED_ORIGINS) {
+export function includedOrigins(value) {
+  // Called bare, the admin's list (ai-settings.js) replaces the
+  // environment's when set; a value passed in is read as given.
+  if (value === undefined) {
+    const stored = settingOverride('includedOrigins');
+    if (stored?.length) return stored;
+    value = process.env.AI_INCLUDED_ORIGINS;
+  }
   return (value?.trim() || DEFAULT_INCLUDED_ORIGINS).split(',')
     .map(entry => entry.trim().replace(/^["']+|["']+$/g, '').trim().toLowerCase())
     .filter(Boolean)

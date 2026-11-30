@@ -1,4 +1,5 @@
 import { AI_TOOLS } from './tools.js';
+import { settingOverride } from './ai-settings.js';
 
 export const MODEL_PROVIDERS = ['openrouter', 'openai', 'anthropic', 'gemini', 'deepseek'];
 export const KEY_TYPE_FOR_PROVIDER = { openrouter: 'openrouter', openai: 'openai', anthropic: 'claude', gemini: 'gemini', deepseek: 'deepseek' };
@@ -76,9 +77,24 @@ const DEFAULT_MODELS = { simple: 'gpt-5.4-mini', complex: 'gpt-5.4' };
 
 // An explicit shared-user model wins; otherwise inherit the Simple model.
 // Read deployment settings only, never the client's model/tier selection.
+// The admin's settings (ai-settings.js, 2026-11-30) come before the
+// environment, field by field; a field left empty there keeps the env value.
 export function resolveIncludedModel() {
-  return process.env.AI_MODEL_INCLUDED?.trim() || process.env.AI_MODEL?.trim() || 'deepseek/deepseek-v4-flash';
+  return settingOverride('included') || process.env.AI_MODEL_INCLUDED?.trim() ||
+    settingOverride('simple') || process.env.AI_MODEL?.trim() || 'deepseek/deepseek-v4-flash';
 }
+
+/** The environment's own values — what an empty admin field falls back to. */
+export function environmentModels() {
+  return {
+    simple: process.env.AI_MODEL?.trim() || null,
+    included: process.env.AI_MODEL_INCLUDED?.trim() || null,
+    complex: process.env.AI_MODEL_COMPLEX?.trim() || null,
+    free: (process.env.AI_MODEL_FREE || DEFAULT_FREE_MODELS).split(',').map(s => s.trim()).filter(Boolean),
+  };
+}
+
+const DEFAULT_FREE_MODELS = 'nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3.5-super-vl:free,nvidia/nemotron-3.5-lightning:free';
 
 export function resolveModels(provider, tier, customModel) {
   if (!MODEL_PROVIDERS.includes(provider)) return [];
@@ -88,7 +104,6 @@ export function resolveModels(provider, tier, customModel) {
     return model ? [model] : [];
   }
   if (provider === 'openrouter') {
-    const DEFAULT_FREE_MODELS = 'nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3.5-super-vl:free,nvidia/nemotron-3.5-lightning:free';
     // Named free models that call tools, not `openrouter/free`: that router
     // picks the model and sometimes lands on one that cannot call a tool.
     // Measured 2026-10-15 on the contacts count: Nemotron 3 Ultra and 3 Super
@@ -98,8 +113,11 @@ export function resolveModels(provider, tier, customModel) {
     // free models only — got "le fournisseur IA est indisponible" whenever
     // Ultra failed. Measured that day on update_targeting: Ultra, 3.5 Super VL
     // and 3.5 Lightning call the tool (8, 3 and 2 s); Gemma 4 was 429 again.
-    if (tier === 'free') return (process.env.AI_MODEL_FREE || DEFAULT_FREE_MODELS).split(',').map(s => s.trim()).filter(Boolean);
-    return [tier === 'complex' ? process.env.AI_MODEL_COMPLEX || process.env.AI_MODEL : process.env.AI_MODEL].filter(Boolean);
+    if (tier === 'free') return settingOverride('free') ?? environmentModels().free;
+    const simple = settingOverride('simple') || process.env.AI_MODEL;
+    return [tier === 'complex'
+      ? settingOverride('complex') || process.env.AI_MODEL_COMPLEX || simple
+      : simple].filter(Boolean);
   }
   // A user's direct API key is billed by the provider: never call it on a
   // tier labelled "free", even if the front accidentally sends one.

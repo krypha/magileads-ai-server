@@ -79,6 +79,29 @@ npm run start:node       # node --env-file=.env src/server.js
 
 > ⚠️ Le modèle doit supporter le **function calling**.
 
+### Réglages depuis l’application (sans redéploiement)
+
+Depuis le 2026-11-30, un administrateur plateforme (`level === "admin"`) règle
+depuis la v5 (**Paramètres › Assistant IA**) ce que les variables ci-dessus
+fixaient : le modèle des paliers simple, inclus et avancé, la liste ordonnée
+des modèles gratuits de secours, et les domaines qui ont l’IA incluse. Les
+réglages sont stockés dans Redis (`REDIS_URL`, clé `AI_SETTINGS_KEY`, défaut
+`ai:settings`) et relus toutes les 30 s par chaque instance. Un champ vide
+garde la valeur de l’environnement, qui reste donc le défaut. Sans Redis, les
+réglages ne vivent que dans le processus et se perdent au redémarrage (l’écran
+le signale). Un serveur local branché sur le Redis de production doit poser
+`AI_SETTINGS_KEY` sur une autre clé (`.claude/ai-server-8787.mjs` utilise
+`ai:settings:dev`).
+
+Routes (administrateurs seulement, `403 admin_only` sinon) :
+
+| Route | Rôle |
+| --- | --- |
+| `GET /ai/admin/settings` | Réglages enregistrés, valeurs de l’environnement, valeurs effectives, auteur et date |
+| `PUT /ai/admin/settings` | Enregistre `{simple, included, complex, free, includedOrigins}` (`null` = environnement). Chaque modèle doit exister chez OpenRouter et appeler des outils (`unknown_model`) ; la liste gratuite n’accepte que des `:free` |
+| `GET /ai/admin/catalog` | Modèles OpenRouter qui appellent des outils, avec leur prix (cache 10 min) |
+| `POST /ai/admin/test-model` | Un tour de ciblage avec un outil sur ce modèle : répond-il, appelle-t-il l’outil, en combien de temps |
+
 ### Tests sans plafonds d’usage
 
 **Jamais dans l’image de production** : avec `NODE_ENV=production` (posé par le

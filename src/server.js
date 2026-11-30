@@ -36,6 +36,8 @@ import { documentReceipt } from './documents.js';
 import { readPrmPageContext } from './prm.js';
 import { normalizeTargeting, ownConnectionsOnly, readImportTargeting, runSalesNavigator, usableLinkedInAccount } from './import-targeting.js';
 import { languageInstruction } from './language.js';
+import { createSettingsStore, settingsKey, startSettingsRefresh } from './ai-settings.js';
+import { adminSettingsRoutes } from './admin-settings-http.js';
 
 const PORT = Number(process.env.PORT) || 8787;
 const AI_API_KEY = process.env.AI_API_KEY;
@@ -101,7 +103,7 @@ function corsHeaders(origin) {
   if (!allow) return null; // origin not allowed
   return {
     "Access-Control-Allow-Origin": allow,
-    "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+    "Access-Control-Allow-Methods": "POST, GET, PUT, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, X-API-Key",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
@@ -192,6 +194,21 @@ try {
   quotaStore = { store: new MemoryQuotaStore(), shared: false };
 }
 const dailyQuota = new DailyQuota(quotaStore.store);
+
+// The models and included domains a platform admin sets from the app
+// (ai-settings.js): read now, then every 30 s; the environment is the default.
+const settingsStore = createSettingsStore();
+await startSettingsRefresh(settingsStore);
+const adminRoutes = adminSettingsRoutes({
+  authenticate,
+  json,
+  readBody,
+  store: settingsStore,
+  keys: {
+    free: process.env.AI_API_KEY_FREE || AI_API_KEY || process.env.AI_INCLUDED_API_KEY,
+    paid: process.env.AI_INCLUDED_API_KEY || AI_API_KEY,
+  },
+});
 
 // Very small in-memory limiter (per user id). Enough to stop a runaway loop from
 // burning model credits; use a shared store if you run several instances.
@@ -888,6 +905,10 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/ai/models' && req.method === 'GET') {
     return handleModels(req, res, cors, url);
   }
+  if (url.pathname === '/ai/admin/settings' && req.method === 'GET') return adminRoutes.getSettings(req, res, cors);
+  if (url.pathname === '/ai/admin/settings' && req.method === 'PUT') return adminRoutes.putSettings(req, res, cors);
+  if (url.pathname === '/ai/admin/catalog' && req.method === 'GET') return adminRoutes.getCatalog(req, res, cors);
+  if (url.pathname === '/ai/admin/test-model' && req.method === 'POST') return adminRoutes.testModel(req, res, cors);
   if (url.pathname === '/ai/usage' && req.method === 'GET') {
     return handleUsage(req, res, cors);
   }
@@ -902,6 +923,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`[ai-server] listening on http://localhost:${PORT}`);
   console.log(`[ai-server] tiers -> free=${resolveModels('openrouter', "free").length} candidat(s) | simple=${AI_MODEL || "(unset)"} | included=${resolveIncludedModel()} | complex=${AI_MODEL_COMPLEX || "(= simple)"} | custom=${ALLOW_CUSTOM_MODEL ? "autorise" : "desactive"}`);
+  console.log(`[ai-server] settings -> ${settingsStore.shared ? 'Redis key ' + settingsKey() : 'this process only (set REDIS_URL to keep them)'}`);
   console.log(`[ai-server] included AI -> $${dailyQuota.limit}/account/day, counted ${quotaStore.shared ? 'in Redis' : 'in this process (set REDIS_URL to share it)'} | paid for ${includedOrigins().join(', ')}`);
   if (!AI_API_KEY) console.warn("[ai-server] NOTE: OpenRouter unavailable (AI_API_KEY not set)");
   if (!AI_MODEL) console.warn("[ai-server] NOTE: AI_MODEL non defini -> les paliers simple/complex sont indisponibles");
