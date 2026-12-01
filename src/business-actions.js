@@ -69,18 +69,23 @@ export function resourceOf(data, key) {
   return data.id || data.steps ? data : null;
 }
 const targetIds = grant => grant.sharing_targets?.length ? grant.sharing_targets.map(target => target.id) : grant.ids_list;
-export function mergeGrant(existing, userId, write = false, stats = false) {
+// `targeting`: a LinkedIn account's grants carry `targeting_permission` (required by the
+// API since 2026-12-01; `true` on the grants made before) — null for every other kind.
+export function mergeGrant(existing, userId, write = false, stats = false, targeting = null) {
+  const linkedin = targeting !== null;
   if (!Array.isArray(existing)) throw Error('sharing_unavailable');
   const grants = existing.filter(grant => !grant.implicit).map(grant => {
     const ids = targetIds(grant);
     if (!Array.isArray(ids) || !ids.every(id) || !ids.length && grant.sharing_type_to !== 'ResellerCustomers') throw Error('invalid_existing_sharing');
     return { name: grant.name || 'multiple', sharing_type_to: grant.sharing_type_to,
       read_permission: true, write_permission: stats ? false : grant.write_permission === true,
-      delete_permission: stats ? false : grant.delete_permission === true, ids_list: ids.map(Number) };
+      delete_permission: stats ? false : grant.delete_permission === true, ids_list: ids.map(Number),
+      ...(linkedin ? { targeting_permission: grant.targeting_permission !== false } : {}) };
   });
   // Additive only. Never downgrade or revoke another recipient's grant.
-  if (!grants.some(grant => grant.sharing_type_to === 'User' && grant.ids_list.includes(userId) && (!write || grant.write_permission))) {
-    grants.push({ name:'multiple', sharing_type_to:'User', read_permission:true, write_permission:stats ? false : write, delete_permission:false, ids_list:[userId] });
+  if (!grants.some(grant => grant.sharing_type_to === 'User' && grant.ids_list.includes(userId) && (!write || grant.write_permission) && (!targeting || grant.targeting_permission))) {
+    grants.push({ name:'multiple', sharing_type_to:'User', read_permission:true, write_permission:stats ? false : write, delete_permission:false, ids_list:[userId],
+      ...(linkedin ? { targeting_permission: targeting === true } : {}) });
   }
   return grants;
 }
@@ -107,7 +112,7 @@ const definitions = [
   ['set_workflow_responder_exclusion','Configurer Exclure les répondeurs : sans step_id règle globale de séquence ; avec step_id exception de cette action uniquement (champ inversé). Préserve toutes les autres étapes et options.', { workflow_id:num(), step_id:str('ID step_id.id renvoyé par get_scenario'), enabled:{ type:'boolean' } }, ['workflow_id','enabled']],
   ['list_prm_reminders','Lire les rappels/appels d’un contact PRM, sans marquer les réponses lues. Dates conservées avec leur fuseau ; ne pas déduire un fuseau absent.', { contact_id:num() }, ['contact_id']],
   ['find_sharing_users','Chercher les destinataires de partage autorisés par Magileads. Nom/email/ID, 2 caractères minimum. Ne jamais inventer d’ID.', { query:str() }, []],
-  ['share_resource','Partager une ressource avec un utilisateur, en lecture par défaut et sans retirer les partages existants. Une campagne distingue la séquence (workflow), les statistiques (campaign_statistics) et les prospects (campaign_prospects). Ne partager que les éléments explicitement demandés.', { kind:{ type:'string', enum:[...Object.keys(SHARE_RESOURCES),'campaign_statistics','campaign_prospects','saved_filter','prm_contact','prm'] }, resource_id:str('ID réel ; uniqid pour agent IA'), user_id:num(), write_permission:{ type:'boolean' }, workflow_id:num('Requis pour statistiques de campagne'), reseller_id:num('Requis pour domaine Mailgun ; droits revendeur contrôlés par l’API'), filter_page:{ type:'string',enum:FILTER_PAGES }, filter_name:str('Nom exact d’un filtre sauvegardé'), filter:{ type:'object' }, entire_prm:{ type:'boolean',description:'true seulement pour partager explicitement tout le PRM'} }, ['kind','user_id']],
+  ['share_resource','Partager une ressource avec un utilisateur, en lecture par défaut et sans retirer les partages existants. Une campagne distingue la séquence (workflow), les statistiques (campaign_statistics) et les prospects (campaign_prospects). Ne partager que les éléments explicitement demandés.', { kind:{ type:'string', enum:[...Object.keys(SHARE_RESOURCES),'campaign_statistics','campaign_prospects','saved_filter','prm_contact','prm'] }, resource_id:str('ID réel ; uniqid pour agent IA'), user_id:num(), write_permission:{ type:'boolean' }, targeting_permission:{ type:'boolean', description:'Compte LinkedIn seulement : autoriser aussi à lancer des ciblages avec ce compte (sinon invitations et messages seulement). Non par défaut.' }, workflow_id:num('Requis pour statistiques de campagne'), reseller_id:num('Requis pour domaine Mailgun ; droits revendeur contrôlés par l’API'), filter_page:{ type:'string',enum:FILTER_PAGES }, filter_name:str('Nom exact d’un filtre sauvegardé'), filter:{ type:'object' }, entire_prm:{ type:'boolean',description:'true seulement pour partager explicitement tout le PRM'} }, ['kind','user_id']],
 ];
 export const BUSINESS_TOOLS = definitions.map(([name,description,properties,required]) => ({ type:'function', function:{ name,description,parameters:{ type:'object',properties,required,additionalProperties:false } } }));
 export const BUSINESS_TOOL_NAMES = new Set(definitions.map(([name]) => name));
@@ -178,7 +183,8 @@ async function writeOnce(path, options, context) {
 }
 async function shareResource(args, auth, context) {
   const userId = id(args.user_id);
-  if (!userId || args.write_permission != null && typeof args.write_permission !== 'boolean') return { error:'invalid_sharing_arguments' };
+  if (!userId || args.write_permission != null && typeof args.write_permission !== 'boolean' || args.targeting_permission != null && typeof args.targeting_permission !== 'boolean') return { error:'invalid_sharing_arguments' };
+  const targeting = args.kind === 'linkedin_account' ? args.targeting_permission === true : null;
   // Resolve the target from the API, not from guessed IDs or main-account switching.
   const recipients = await executeBusiness('find_sharing_users', String(userId).length >= 2 ? { query:String(userId) } : {}, auth);
   if (!recipients.users?.some(user => Number(user.id) === userId)) return { error:'sharing_user_not_verified', cause:recipients.error };
@@ -222,7 +228,7 @@ async function shareResource(args, auth, context) {
   const key = campaign ? 'stats_sharings' : 'sharing';
   if (!Array.isArray(resource[key])) return {error:'sharing_unavailable'};
   let merged;
-  try { merged = mergeGrant(resource[key],userId,args.write_permission === true,campaign); } catch (error) { return {error:error.message}; }
+  try { merged = mergeGrant(resource[key],userId,args.write_permission === true,campaign,targeting); } catch (error) { return {error:error.message}; }
   let writePath = path, body = {[key]:merged}, method = campaign ? 'PUT' : config[2] ?? 'PUT';
   if (args.kind === 'email_account') {
     const type = {SMTP:'smtp',Gmail:'gmail',Outlook:'outlook',MassMailing:'mass-mailing'}[resource.account_type];
@@ -233,5 +239,5 @@ async function shareResource(args, auth, context) {
     body = new FormData(); body.append('sharing',JSON.stringify(merged));
   }
   const written = await writeOnce(writePath,{auth,method,body}, context);
-  return written.ok ? {status:'accepted',kind:args.kind,resource_id:args.resource_id,user_id:userId,permissions:{read:true,write:campaign ? false : grant.write_permission,delete:false}} : failure(written);
+  return written.ok ? {status:'accepted',kind:args.kind,resource_id:args.resource_id,user_id:userId,permissions:{read:true,write:campaign ? false : grant.write_permission,delete:false,...(targeting === null ? {} : {targeting})}} : failure(written);
 }
