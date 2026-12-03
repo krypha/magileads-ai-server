@@ -34,6 +34,7 @@ import {
 import {
   getMe,
   listDataFields,
+  canLaunchTargeting,
   listLinkedinAccounts,
   generatePeoplesSearchUrl,
   linkedinExtract,
@@ -853,6 +854,7 @@ export async function executeTool(name, argsRaw, auth, context = {}) {
             is_valid: a.is_valid,
             checkpoint_required: a.checkpoint_required,
             sales_navigator: a.is_sales_navigator_account,
+            targeting_allowed: canLaunchTargeting(a),
             last_use: a.last_use,
           })),
         });
@@ -938,7 +940,8 @@ export async function executeTool(name, argsRaw, auth, context = {}) {
         if (!r.ok || !r.data) return cap({ error: "comptes LinkedIn indisponibles" });
         // Usable = valid AND no pending checkpoint (a checkpoint account can't extract).
         const usable = (r.data.linkedin_accounts_list ?? [])
-          .filter((a) => a.is_valid === true && a.checkpoint_required !== true &&
+          // …and allowed to target: not shared without the targeting right.
+          .filter((a) => a.is_valid === true && a.checkpoint_required !== true && canLaunchTargeting(a) &&
             (!salesOnly || a.is_sales_navigator_account === true))
           // `sales_navigator` so the import form can run a LinkedIn target
           // through Sales Navigator when that is the account the user picked.

@@ -7,6 +7,7 @@ import {
   generateSalesNavSearchUrl,
   getContactListProfile,
   linkedinExtract,
+  canLaunchTargeting,
   listLinkedinAccounts,
   searchDatabaseLocations,
   searchLinkedinLocations,
@@ -240,7 +241,12 @@ export async function runDatabase(args, auth, profile) {
 export async function usableLinkedInAccount(auth, id, salesOnly = false) {
   const response = await listLinkedinAccounts(auth);
   if (!response.ok) return { error: 'Comptes LinkedIn indisponibles.' };
-  const account = (response.data?.linkedin_accounts_list ?? []).find(item =>
+  const list = response.data?.linkedin_accounts_list ?? [];
+  const named = list.find(item => positiveId(item.id) === id);
+  if (named && !canLaunchTargeting(named)) {
+    return { error: "Ce compte LinkedIn est partagé sans le droit de ciblage : il ne peut pas lancer de ciblage. Choisis un autre compte ou demande ce droit à son propriétaire." };
+  }
+  const account = list.find(item =>
     positiveId(item.id) === id && item.is_valid === true && item.checkpoint_required !== true &&
     (!salesOnly || item.is_sales_navigator_account === true));
   return account ? { account } : { error: salesOnly

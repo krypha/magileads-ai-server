@@ -95,6 +95,19 @@ export async function listOpenAiIntegrations(auth) {
 
 /* --------------------------------- LinkedIn -------------------------------- */
 
+/**
+ * May targeting jobs run through this LinkedIn account? Not one shared with the
+ * user without its grant's targeting right (API, 2026-12-03): reading only
+ * sends invitations and messages, a search is refused with
+ * `linkedin_account_targeting_not_allowed`. Flat on a listing row, nested under
+ * `permission` on a detail; an account that says nothing is the user's own.
+ */
+export function canLaunchTargeting(account) {
+  const nested = account?.permission && typeof account.permission === "object"
+    ? account.permission.targeting_permission : undefined;
+  return (nested ?? account?.targeting_permission) !== false;
+}
+
 /** Magileads returns { linkedin_accounts_list }, some gateways a bare array. */
 export async function listLinkedinAccounts(auth) {
   const r = await request("/integrations/linkedin", { auth });

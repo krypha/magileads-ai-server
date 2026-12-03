@@ -218,3 +218,11 @@ test('boolean and injected resource IDs, secret fields and unsupported sharing k
   assert.equal((await run('share_resource',{kind:'workflow',resource_id:'8',user_id:12,password:'secret'})).error,'invalid_arguments');
   assert.equal(calls.length,0);
 });
+
+test('a LinkedIn account shared without the targeting right is not offered for targeting', async () => {
+  const { canLaunchTargeting } = await import('./magileads.js');
+  assert.equal(canLaunchTargeting({ id: 1 }), true);
+  assert.equal(canLaunchTargeting({ targeting_permission: false }), false);
+  assert.equal(canLaunchTargeting({ permission: { targeting_permission: false } }), false);
+  assert.equal(canLaunchTargeting({ permission: { targeting_permission: true } }), true);
+});
