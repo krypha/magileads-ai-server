@@ -96,6 +96,17 @@ test('sharing merge preserves named target IDs, ignores inherited grants and add
   assert.deepEqual(mergeGrant([...shares],12),shares);
   assert.throws(()=>mergeGrant(null,12));
 });
+test('a LinkedIn account keeps targeting_permission on every grant, and the others never get it',()=>{
+  const plain=mergeGrant([grant],12);
+  assert.equal('targeting_permission' in plain[0],false);
+  assert.equal('targeting_permission' in plain[1],false);
+  const linkedin=mergeGrant([grant,{...grant,ids_list:[5],sharing_targets:[],targeting_permission:false}],12,false,false,false);
+  assert.deepEqual(linkedin.map(share=>share.targeting_permission),[true,false,false]);
+  // Already shared without it: asking for targeting adds a grant that has it.
+  const asked=mergeGrant([{...grant,ids_list:[12],sharing_targets:[],targeting_permission:false}],12,false,false,true);
+  assert.deepEqual(asked.map(share=>share.targeting_permission),[false,true]);
+  assert.equal(mergeGrant(asked,12,false,false,true).length,2);
+});
 test('every supported row sharing type uses its own route and preserves existing grants, including multipart assets',async t=>{
   const calls=fixture(t,call=>{
     if(call.path==='/users/list/search')return {results:[{id:12,first_name:'Bob'}]};
