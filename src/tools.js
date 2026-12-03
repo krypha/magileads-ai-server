@@ -940,13 +940,20 @@ export async function executeTool(name, argsRaw, auth, context = {}) {
         if (!r.ok || !r.data) return cap({ error: "comptes LinkedIn indisponibles" });
         // Usable = valid AND no pending checkpoint (a checkpoint account can't extract).
         const usable = (r.data.linkedin_accounts_list ?? [])
-          // …and allowed to target: not shared without the targeting right.
-          .filter((a) => a.is_valid === true && a.checkpoint_required !== true && canLaunchTargeting(a) &&
+          .filter((a) => a.is_valid === true && a.checkpoint_required !== true &&
             (!salesOnly || a.is_sales_navigator_account === true))
           // `sales_navigator` so the import form can run a LinkedIn target
           // through Sales Navigator when that is the account the user picked.
-          .map((a) => ({ id: a.id, name: a.name || a.username || `#${a.id}`, username: a.username, sales_navigator: a.is_sales_navigator_account === true }));
-        if (!usable.length) {
+          // `targeting_allowed: false`: shared without the targeting right —
+          // still listed, so the picker shows it greyed and says why.
+          .map((a) => ({ id: a.id, name: a.name || a.username || `#${a.id}`, username: a.username, sales_navigator: a.is_sales_navigator_account === true, targeting_allowed: canLaunchTargeting(a) }));
+        if (!usable.some((a) => a.targeting_allowed)) {
+          if (usable.length) {
+            return cap({
+              accounts: usable,
+              note: "Aucun compte ne peut lancer de ciblage : ceux affichés sont partagés sans le droit de ciblage (grisés). Dis à l'utilisateur de demander ce droit à leur propriétaire ou de connecter son propre compte.",
+            });
+          }
           return cap({
             accounts: [],
             note: salesOnly ? 'Aucun compte Sales Navigator valide et sans checkpoint.' : "Aucun compte LinkedIn valide et sans checkpoint. Dis à l'utilisateur de connecter/valider un compte dans Comptes LinkedIn.",
@@ -955,7 +962,7 @@ export async function executeTool(name, argsRaw, auth, context = {}) {
         // The SERVER supplies these real accounts to the frontend picker (never the model's text).
         return cap({
           accounts: usable,
-          note: "Menu déroulant avec recherche et bouton Valider affiché à l'utilisateur avec ces comptes. N'énumère PAS les comptes toi-même ; attends qu'il sélectionne et valide son compte.",
+          note: "Menu déroulant avec recherche et bouton Valider affiché à l'utilisateur avec ces comptes ; ceux en targeting_allowed: false y sont grisés (partagés sans le droit de ciblage) et ne peuvent pas être choisis. N'énumère PAS les comptes toi-même ; attends qu'il sélectionne et valide son compte.",
         });
       }
 

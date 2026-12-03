@@ -184,3 +184,28 @@ test('Google Maps and classic LinkedIn append to an owned list without creating 
     assert.equal(extracts.length, 2);
   } finally { global.fetch = previous; }
 });
+
+test('an account shared without the targeting right is offered greyed, and refused when picked', async () => {
+  const previous = global.fetch;
+  global.fetch = async (url) => {
+    const path = new URL(url).pathname;
+    if (path === '/integrations/linkedin') return Response.json({ state: true, linkedin_accounts_list: [
+      { id: 7, name: 'Mine', is_valid: true, checkpoint_required: false },
+      { id: 9, name: 'Shared', is_valid: true, checkpoint_required: false, from_sharing: true, targeting_permission: false },
+    ] });
+    throw new Error(`unexpected ${path}`);
+  };
+  try {
+    const card = JSON.parse(await executeTool('ask_linkedin_account', '{}', auth, { profile }));
+    assert.deepEqual(card.accounts.map(account => [account.id, account.targeting_allowed]), [[7, true], [9, false]]);
+    const onlyShared = async () => {
+      global.fetch = async () => Response.json({ state: true, linkedin_accounts_list: [
+        { id: 9, name: 'Shared', is_valid: true, checkpoint_required: false, targeting_permission: false },
+      ] });
+      return JSON.parse(await executeTool('ask_linkedin_account', '{}', auth, { profile }));
+    };
+    const none = await onlyShared();
+    assert.equal(none.accounts.length, 1);
+    assert.match(none.note, /sans le droit de ciblage/);
+  } finally { global.fetch = previous; }
+});
